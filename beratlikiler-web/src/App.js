@@ -3,20 +3,43 @@ import axios from 'axios';
 import Stats from './Components/Stats';
 
 function App() {
-  const [products, setProducts] = useState([]);
+  // BAŞLANGIÇ VERİLERİ (API ve LocalStorage boşsa görünecekler)
+  const initialData = [
+    { productId: 101, productName: "Mardin Derik Zeytinyağı", price: 350, stock: 45 },
+    { productId: 102, productName: "Tescilli Afyon Kaymağı", price: 220, stock: 15 },
+    { productId: 103, productName: "Kızıltepe Kırmızı Mercimeği", price: 85, stock: 120 }
+  ];
+
+  const [products, setProducts] = useState(() => {
+    const saved = localStorage.getItem('beratli_kiler_data');
+    return saved ? JSON.parse(saved) : initialData;
+  });
+
   const [newName, setNewName] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [newStock, setNewStock] = useState('');
   const [editingId, setEditingId] = useState(null);
 
+  const API_URL = 'https://localhost:7075/api/Products';
+
+  // VERİ ÇEKME MANTIĞI
   const fetchProducts = () => {
-    axios.get('https://localhost:7075/api/Products')
-      .then(res => setProducts(res.data))
-      .catch(err => console.error("Envanter Bağlantı Hatası:", err));
+    axios.get(API_URL)
+      .then(res => {
+        setProducts(res.data);
+        localStorage.setItem('beratli_kiler_data', JSON.stringify(res.data));
+      })
+      .catch(err => {
+        console.warn("API Bağlantısı kurulamadı, yerel hafıza kullanılıyor.");
+        // API hatası durumunda LocalStorage'dan devam et
+        const saved = localStorage.getItem('beratli_kiler_data');
+        if (saved) setProducts(JSON.parse(saved));
+      });
   };
 
   useEffect(() => { fetchProducts(); }, []);
 
+  // VERİ KAYDETME / GÜNCELLEME MANTIĞI
   const addOrUpdate = (e) => {
     e.preventDefault();
     const data = { 
@@ -26,13 +49,31 @@ function App() {
         categoryId: 1 
     };
     
+    // API'YE GÖNDERMEYİ DENE
     if (editingId) {
-      axios.put(`https://localhost:7075/api/Products/${editingId}`, { ...data, productId: editingId })
-        .then(() => { fetchProducts(); reset(); });
+      axios.put(`${API_URL}/${editingId}`, { ...data, productId: editingId })
+        .then(() => fetchProducts())
+        .catch(() => {
+           // API YOKSA YERELDE GÜNCELLE
+           const updated = products.map(p => p.productId === editingId ? { ...p, ...data } : p);
+           updateLocal(updated);
+        });
     } else {
-      axios.post('https://localhost:7075/api/Products', data)
-        .then(() => { fetchProducts(); reset(); });
+      axios.post(API_URL, data)
+        .then(() => fetchProducts())
+        .catch(() => {
+           // API YOKSA YERELE EKLE
+           const newProd = { ...data, productId: Date.now() };
+           updateLocal([...products, newProd]);
+        });
     }
+    reset();
+  };
+
+  const updateLocal = (newArray) => {
+    setProducts(newArray);
+    localStorage.setItem('beratli_kiler_data', JSON.stringify(newArray));
+    alert("İşlem yerel hafızaya kaydedildi (API bağlantısı yok).");
   };
 
   const startEdit = (p) => {
@@ -45,24 +86,22 @@ function App() {
 
   const deleteProduct = (id) => {
     if(window.confirm("Bu ürün envanterden kalıcı olarak silinecektir. Onaylıyor musunuz?")) {
-      axios.delete(`https://localhost:7075/api/Products/${id}`)
-        .then(() => fetchProducts());
+      axios.delete(`${API_URL}/${id}`)
+        .then(() => fetchProducts())
+        .catch(() => {
+           // API YOKSA YERELDEN SİL
+           const filtered = products.filter(p => p.productId !== id);
+           updateLocal(filtered);
+        });
     }
   };
 
   const reset = () => { setEditingId(null); setNewName(''); setNewPrice(''); setNewStock(''); };
 
-  // GÜNCELLENMİŞ GASTRONOMİK BİRİM MANTIĞI
   const getUnit = (productName) => {
     const name = productName.toLowerCase();
-    // Sıvı ürünler
-    if (name.includes("zeytinyağı") || name.includes("şerbet") || name.includes("ekşisi") || name.includes("su")) {
-      return "Litre";
-    } 
-    // Katı/Bakliyat ürünler (Kızıltepe Mercimeği buraya dahil edildi)
-    else if (name.includes("mercimeği") || name.includes("mercimek") || name.includes("un") || name.includes("kaymağı") || name.includes("baharat") || name.includes("bulgur") || name.includes("tozu")) {
-      return "Kg";
-    }
+    if (name.includes("zeytinyağı") || name.includes("şerbet") || name.includes("ekşisi") || name.includes("su")) return "Litre";
+    if (name.includes("mercimeği") || name.includes("mercimek") || name.includes("un") || name.includes("kaymağı") || name.includes("baharat") || name.includes("bulgur") || name.includes("tozu")) return "Kg";
     return "Adet";
   };
 
